@@ -203,7 +203,7 @@ const PaymentSuccess = () => {
             {/* Timeout warning */}
             {timedOut && (
               <div className="timeout-warning">
-                ⚠️ Machine is taking longer than expected.
+                 Machine is taking longer than expected.
                 Please press the help button or contact staff.
                 <br />
                 <small>Your payment was successful.</small>
@@ -231,7 +231,7 @@ const PaymentSuccess = () => {
             <div className="back-btn-wrapper">
               {!canLeave && (
                 <p className="please-wait-text">
-                  🔒 Please stay on this page until your items are dispensed
+                   Please stay on this page until your items are dispensed
                 </p>
               )}
               <button
@@ -239,7 +239,7 @@ const PaymentSuccess = () => {
                 onClick={() => canLeave && navigate('/')}
                 disabled={!canLeave}
               >
-                {canLeave ? '🏠 Back to Store' : '⏳ Waiting for Dispense…'}
+                {canLeave ? ' Back to Store' : ' Waiting for Dispense…'}
               </button>
             </div>
           </>
