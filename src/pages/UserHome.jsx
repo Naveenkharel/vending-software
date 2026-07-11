@@ -130,14 +130,14 @@ const UserHome = () => {
       );
 
       // Show payment success message with method
-      alert(`✅ Payment Successful!\n\nMethod: ${paymentMethod.toUpperCase()}\nTotal: Rs. ${totalAmount.toFixed(2)}\n\nThank you for your purchase!`);
+      alert(` Payment Successful!\n\nMethod: ${paymentMethod.toUpperCase()}\nTotal: Rs. ${totalAmount.toFixed(2)}\n\nThank you for your purchase!`);
 
       setShowConfirmPage(false);
       await loadInventory();
 
     } catch (error) {
       console.error('Error updating stock:', error);
-      alert('⚠️ Payment processed but stock update failed. Please inform admin.');
+      alert(' Payment processed but stock update failed. Please inform admin.');
       setShowConfirmPage(false);
     }
   };
