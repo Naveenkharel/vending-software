@@ -14,17 +14,17 @@ let serviceAccount;
 if (process.env.FIREBASE_SERVICE_ACCOUNT) {
   try {
     serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
-    console.log('✅ Firebase: env var');
+    console.log(' Firebase: env var');
   } catch (e) {
-    console.error('❌ Bad FIREBASE_SERVICE_ACCOUNT:', e.message);
+    console.error(' Bad FIREBASE_SERVICE_ACCOUNT:', e.message);
     process.exit(1);
   }
 } else {
   try {
     serviceAccount = require('./serviceAccountKey.json');
-    console.log('✅ Firebase: file');
+    console.log(' Firebase: file');
   } catch {
-    console.error('❌ No Firebase credentials found');
+    console.error(' No Firebase credentials found');
     process.exit(1);
   }
 }
@@ -36,6 +36,74 @@ admin.initializeApp({
 
 const db   = admin.firestore();
 const rtdb = admin.database();
+
+// ── RTDB → Firestore mirror ───────────────────────────────────
+// WHY THIS EXISTS:
+// The vending machine runs an Arduino Mega 2560 + ESP8266 (AT firmware).
+// That AT firmware can open TLS to Firebase RTDB, but it CANNOT open TLS
+// to this Render host — CIPSTART returns an instant ERROR because the old
+// AT SDK can't complete a modern Let's Encrypt / TLS 1.2 handshake.
+// So the machine can never successfully call POST /api/dispense/ack.
+//
+// It CAN write to RTDB reliably. So instead of relying on the machine to
+// reach us, we watch RTDB from here and mirror any status change into
+// Firestore — which is what the website actually polls via
+// GET /api/dispense/status/:orderId.
+//
+// The /api/dispense/ack endpoint below is kept for backwards compatibility
+// (and works fine from any client that CAN reach us), but is no longer
+// required for the website to update.
+const VALID_STATUSES = ['queued', 'dispensing', 'dispensed', 'failed'];
+
+const mirrorStatusToFirestore = async (orderId, status) => {
+  if (!orderId || !VALID_STATUSES.includes(status)) return;
+
+  const ts = admin.firestore.FieldValue.serverTimestamp();
+
+  // dispense_queue — the collection the website polls
+  const dispRef  = db.collection('dispense_queue').doc(orderId);
+  const dispSnap = await dispRef.get();
+
+  if (dispSnap.exists) {
+    if (dispSnap.data().status === status) return;   // already in sync, skip
+    await dispRef.update({ status, updatedAt: ts });
+  } else {
+    await dispRef.set({ orderId, status, createdAt: ts, updatedAt: ts }, { merge: true });
+  }
+
+  // orders — keep the master record in step too
+  const orderRef  = db.collection('orders').doc(orderId);
+  const orderSnap = await orderRef.get();
+  if (orderSnap.exists) {
+    await orderRef.update({ status, updatedAt: ts });
+  }
+
+  console.log(` RTDB → Firestore mirror: ${orderId} → ${status}`);
+};
+
+const startRtdbMirror = () => {
+  if (!process.env.FIREBASE_RTDB_URL) {
+    console.warn('  RTDB mirror NOT started (FIREBASE_RTDB_URL not set)');
+    return;
+  }
+
+  const ref = rtdb.ref('dispense_queue');
+
+  const handler = (snap) => {
+    const val = snap.val();
+    mirrorStatusToFirestore(snap.key, val && val.status)
+      .catch(e => console.error('Mirror error:', e.message));
+  };
+
+  // child_added fires for existing entries on startup too, so anything that
+  // changed while the server was asleep/restarting gets caught up.
+  ref.on('child_added',   handler);
+  ref.on('child_changed', handler);
+
+  console.log('RTDB mirror listening on dispense_queue');
+};
+
+startRtdbMirror();
 
 const app = express();
 
@@ -72,7 +140,7 @@ const generateEsewaSignature = (totalAmount, transactionUuid) => {
     .createHmac('sha256', ESEWA_CONFIG.secretKey)
     .update(message)
     .digest('base64');
-  console.log('🔐 Signing:', message);
+  console.log('Signing:', message);
   return { signature, signedFieldNames: 'total_amount,transaction_uuid,product_code', amount };
 };
 
@@ -85,7 +153,7 @@ const verifyEsewaSignature = (responseData) => {
     .createHmac('sha256', ESEWA_CONFIG.secretKey)
     .update(msgStr)
     .digest('base64');
-  console.log('🔐 Verify message:', msgStr);
+  console.log(' Verify message:', msgStr);
   console.log('   Match:', expected === receivedSig);
   return { valid: expected === receivedSig };
 };
@@ -96,10 +164,10 @@ const tryEsewaStatusCheck = async (uuid, amount) => {
   for (const url of ESEWA_CONFIG.verifyUrls) {
     try {
       const resp = await axios.get(`${url}?${params}`, { timeout: 6000 });
-      console.log('📊 eSewa status:', resp.data);
+      console.log(' eSewa status:', resp.data);
       return { reached: true, data: resp.data };
     } catch (err) {
-      console.warn(`⚠️  ${url} unreachable: ${err.message}`);
+      console.warn(` ${url} unreachable: ${err.message}`);
     }
   }
   return { reached: false, data: null };
@@ -148,7 +216,7 @@ const completeOrder = async (orderId, order, esewaRef = '') => {
     });
   }
 
-  console.log(`✅ Order completed and queued for dispense: ${orderId}`);
+  console.log(` Order completed and queued for dispense: ${orderId}`);
 };
 
 // ── POST /api/esewa/initiate ──────────────────────────────────
@@ -196,7 +264,7 @@ app.post('/api/esewa/initiate', async (req, res) => {
       signature,
     };
 
-    console.log(`💳 Initiated: ${transactionUuid} Rs.${normalizedAmount}`);
+    console.log(`Initiated: ${transactionUuid} Rs.${normalizedAmount}`);
     res.json({ success: true, paymentData, paymentUrl: ESEWA_CONFIG.paymentUrl, orderId: transactionUuid });
 
   } catch (err) {
@@ -231,7 +299,7 @@ app.post('/api/esewa/verify', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Cannot decode response' });
     }
 
-    console.log('📩 eSewa callback:', JSON.stringify(responseData));
+    console.log(' eSewa callback:', JSON.stringify(responseData));
 
     const { transaction_uuid, total_amount } = responseData;
 
@@ -257,7 +325,7 @@ app.post('/api/esewa/verify', async (req, res) => {
     }
 
     if (!reached) {
-      console.warn('⚠️  eSewa status API unreachable — trusting signature');
+      console.warn('eSewa status API unreachable — trusting signature');
       if (process.env.REQUIRE_STATUS_CHECK === 'true') {
         return res.status(503).json({ success: false, message: 'Cannot verify with eSewa — try again' });
       }
@@ -282,7 +350,7 @@ app.get('/api/dispense/status/:orderId', async (req, res) => {
     const dispSnap = await db.collection('dispense_queue').doc(orderId).get();
     if (dispSnap.exists) {
       const d = dispSnap.data();
-      console.log(`📊 Status: ${orderId} → ${d.status}`);
+      console.log(`Status: ${orderId} → ${d.status}`);
       return res.json({ success: true, status: d.status, items: d.items || [] });
     }
 
@@ -290,7 +358,7 @@ app.get('/api/dispense/status/:orderId', async (req, res) => {
     const orderSnap = await db.collection('orders').doc(orderId).get();
     if (orderSnap.exists) {
       const o = orderSnap.data();
-      console.log(`📊 Status (orders fallback): ${orderId} → ${o.status}`);
+      console.log(`Status (orders fallback): ${orderId} → ${o.status}`);
       return res.json({ success: true, status: o.status, items: o.items || [] });
     }
 
@@ -348,10 +416,10 @@ app.post('/api/dispense/ack', async (req, res) => {
     const dispSnap = await dispRef.get();
     if (dispSnap.exists) {
       await dispRef.update({ status, updatedAt: ts });
-      console.log(`✅ Firestore dispense_queue/${orderId} → ${status}`);
+      console.log(` Firestore dispense_queue/${orderId} → ${status}`);
     } else {
       await dispRef.set({ orderId, status, updatedAt: ts, createdAt: ts });
-      console.warn(`⚠️  dispense_queue doc missing — created: ${orderId}`);
+      console.warn(` dispense_queue doc missing — created: ${orderId}`);
     }
 
     // Update orders
@@ -359,15 +427,15 @@ app.post('/api/dispense/ack', async (req, res) => {
     const orderSnap = await orderRef.get();
     if (orderSnap.exists) {
       await orderRef.update({ status, updatedAt: ts });
-      console.log(`✅ Firestore orders/${orderId} → ${status}`);
+      console.log(`Firestore orders/${orderId} → ${status}`);
     } else {
-      console.warn(`⚠️  orders/${orderId} not found`);
+      console.warn(` orders/${orderId} not found`);
     }
 
     // Update RTDB
     if (process.env.FIREBASE_RTDB_URL) {
       await rtdb.ref(`dispense_queue/${orderId}/status`).set(status);
-      console.log(`✅ RTDB dispense_queue/${orderId}/status → ${status}`);
+      console.log(` RTDB dispense_queue/${orderId}/status → ${status}`);
     }
 
     res.json({ success: true, message: `Order ${orderId} marked ${status}` });
@@ -390,7 +458,7 @@ app.get('/api/health', (_req, res) => {
 
 const PORT = process.env.PORT || 3001;
 app.listen(PORT, () => {
-  console.log(`\n🚀 Server: http://localhost:${PORT}`);
+  console.log(`\n Server: http://localhost:${PORT}`);
   console.log(`   eSewa  : ${ESEWA_CONFIG.productCode}`);
   console.log(`   RTDB   : ${process.env.FIREBASE_RTDB_URL || '⚠️  not set'}`);
   console.log(`   CORS   : ${allowedOrigins.join(', ')}\n`);
