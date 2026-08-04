@@ -13,8 +13,8 @@ const CLOUDINARY_UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET
 const AdminHome = () => {
   const defaultSlots = [
     { slot: 'A1' }, { slot: 'A2' }, { slot: 'A3' },
-    { slot: 'B1' }, { slot: 'B2' }, { slot: 'B3' },
-    { slot: 'C1' }, { slot: 'C2' }, { slot: 'C3' },
+    { slot: 'B1' }, /*{ slot: 'B2' }, { slot: 'B3' },
+    { slot: 'C1' }, { slot: 'C2' }, { slot: 'C3' },*/
   ];
 
   const [slots, setSlots]               = useState([]);
