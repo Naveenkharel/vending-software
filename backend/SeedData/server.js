@@ -123,15 +123,21 @@ app.use(express.json());
 
 // ── eSewa config ──────────────────────────────────────────────
 const ESEWA_CONFIG = {
-  productCode: process.env.ESEWA_PRODUCT_CODE || 'EPAYTEST',
-  secretKey:   process.env.ESEWA_SECRET_KEY   || '8gBm/:&EnhH.1/q',
-  paymentUrl:  'https://rc-epay.esewa.com.np/api/epay/main/v2/form',
+  productCode: process.env.ESEWA_PRODUCT_CODE ,
+  secretKey:   process.env.ESEWA_SECRET_KEY   ,
+  paymentUrl:  process.env.ESEWA_PAYMENT_URL,
   verifyUrls: [
-    'https://rc.esewa.com.np/api/epay/transaction/status/',
-    'https://uat.esewa.com.np/api/epay/transaction/status/',
+    process.env.ESEWA_STATUS_URL
   ],
 };
-
+if (
+  !ESEWA_CONFIG.productCode ||
+  !ESEWA_CONFIG.secretKey ||
+  !ESEWA_CONFIG.paymentUrl ||
+  !ESEWA_CONFIG.verifyUrls[0]
+) {
+  throw new Error("Missing eSewa production configuration");
+}
 // ── Signature ─────────────────────────────────────────────────
 const generateEsewaSignature = (totalAmount, transactionUuid) => {
   const amount  = String(parseFloat(totalAmount));
