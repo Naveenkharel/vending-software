@@ -454,6 +454,7 @@ app.post('/api/dispense/ack', async (req, res) => {
 
 // ── GET /api/health ───────────────────────────────────────────
 app.get('/api/health', (_req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.json({
     status: 'ok',
     mode:   ESEWA_CONFIG.productCode === 'EPAYTEST' ? 'TEST' : 'LIVE',
@@ -461,7 +462,6 @@ app.get('/api/health', (_req, res) => {
     cors:   allowedOrigins,
   });
 });
-
 const PORT = process.env.PORT || 3001;
 app.listen(PORT, () => {
   console.log(`\n Server: http://localhost:${PORT}`);
